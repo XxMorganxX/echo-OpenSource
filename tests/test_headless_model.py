@@ -47,8 +47,10 @@ def test_call_is_isolated_from_user_config(tmp_path):
     argv, env = fake.calls[0]["argv"], fake.calls[0]["env"]
     assert argv[:2] == ["claude", "-p"]
     assert argv[argv.index("--output-format") + 1] == "stream-json" and "--verbose" in argv
-    for flag in ("--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"):
+    for flag in ("--strict-mcp-config", "--disable-slash-commands"):
         assert flag in argv
+    # The session leaves a transcript so the Claude usage tracker counts it (developer-heaven spec 31).
+    assert "--no-session-persistence" not in argv
     assert argv[argv.index("--tools") + 1] == ""
     assert json.loads(argv[argv.index("--settings") + 1]) == {"disableAllHooks": True}
     assert argv[argv.index("--system-prompt") + 1] == "SYS"

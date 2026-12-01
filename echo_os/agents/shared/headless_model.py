@@ -120,7 +120,7 @@ class ClaudeCodeHeadless:
             self._binary, "-p",
             "--model", request.model,
             "--output-format", "stream-json", "--verbose",
-            "--no-session-persistence",
+            # No --no-session-persistence: the session must leave a transcript so the Claude usage tracker counts it (developer-heaven spec 31).
             "--settings", json.dumps({"disableAllHooks": True}),
             "--tools", "",
             "--strict-mcp-config",
