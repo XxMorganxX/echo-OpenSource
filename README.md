@@ -35,6 +35,9 @@ prefixed by the project folder and the session's call sign:
   cards stay up until you close them, reply to that session, or it ends.
 - **One speech queue.** Echoes, replays and anything sent to `POST /api/speak` play one at a time,
   so voices never overlap. Other tools can speak through that endpoint.
+- **Live progress in the panel.** Every session shows how long it has been open and how long it has
+  worked on your last prompt, and says so when a shell command has held it up for over 15 seconds.
+  Dynamic workflow runs show their phases, how many agents are done, and which are running now.
 - **A tiny menu bar app** that shows live sessions and recent echoes, with mute, replay, and a KB
   light that shows whether your knowledge base is reachable (click it to re-check).
 

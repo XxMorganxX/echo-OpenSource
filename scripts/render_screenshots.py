@@ -73,11 +73,26 @@ FINISHED_AT = time.mktime((2026, 10, 19, 14, 41, 0, 0, 0, -1))
 # Sessions whose echo is waiting on you are idle; two others are still working.
 
 SESSIONS = [
-    {"call_sign": "Alpha", "project": "billing-svc", "status": "idle", "color": 0},
-    {"call_sign": "Bravo", "project": "billing-svc", "status": "working", "color": 0},
-    {"call_sign": "Alpha", "project": "web-app", "status": "idle", "color": 1},
-    {"call_sign": "Alpha", "project": "data-pipeline", "status": "idle", "color": 2},
-    {"call_sign": "Alpha", "project": "docs-site", "status": "working", "color": 3},
+    {"call_sign": "Alpha", "project": "billing-svc", "status": "idle", "color": 0, "age_minutes": 95},
+    {"call_sign": "Bravo", "project": "billing-svc", "status": "working", "color": 0, "age_minutes": 140, "turn_minutes": 4.2,
+     "shell_wait": {"since": NOW - 96, "command": "Run the full test suite"}},
+    {"call_sign": "Alpha", "project": "web-app", "status": "idle", "color": 1, "age_minutes": 32},
+    {"call_sign": "Alpha", "project": "data-pipeline", "status": "idle", "color": 2, "age_minutes": 1600},
+    {"call_sign": "Alpha", "project": "docs-site", "status": "working", "color": 3, "age_minutes": 26, "turn_minutes": 12.7},
+]
+
+WORKFLOWS = [
+    {
+        "run_id": "wf_demo", "name": "review-docs", "description": "Review every page, then verify each finding",
+        "session_id": "s4", "call_sign": "Alpha", "project": "docs-site", "color": 3, "status": "running",
+        "started_at": NOW - 11.5 * 60, "finished_at": None, "duration_seconds": None,
+        "agents_done": 5, "agents_started": 7,
+        "phases": [{"title": "Review", "done": 4, "started": 4}, {"title": "Verify", "done": 1, "started": 3},
+                   {"title": "Fix", "done": 0, "started": 0}],
+        "running": [{"label": "verify:setup-guide", "phase": "Verify", "started_at": NOW - 190,
+                     "shell_wait": {"since": NOW - 74, "command": "Run the setup steps in a clean container"}},
+                    {"label": "verify:api-reference", "phase": "Verify", "started_at": NOW - 48}],
+    },
 ]
 
 ECHOES = [
@@ -126,8 +141,10 @@ class DemoApp:
     def state(self) -> dict:
         return {
             "sessions": [{**session, "session_id": f"s{i}", "cwd": f"~/code/{session['project']}", "pid": None,
-                          "started_at": NOW - 3600, "last_event_at": NOW, "last_headline": ""}
+                          "started_at": NOW - session["age_minutes"] * 60, "last_event_at": NOW, "last_headline": "",
+                          "turn_started_at": NOW - session["turn_minutes"] * 60 if "turn_minutes" in session else None}
                          for i, session in enumerate(SESSIONS)],
+            "workflows": WORKFLOWS,
             "echoes": [echo_record(i, echo) for i, echo in enumerate(ECHOES)],
             "muted": False,
             "kb": {"state": "used"},

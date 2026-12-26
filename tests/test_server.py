@@ -1,9 +1,11 @@
 import json
+import shutil
 import threading
 import urllib.error
 import urllib.request
 
 import pytest
+from test_shell_waits import START, bash
 from test_pipeline import FakeAnnouncer, FakeHeadline, FakeKb
 
 from echo_os.app import EchoApp
@@ -12,6 +14,8 @@ from echo_os.echo.pipeline import EchoPipeline
 from echo_os.echo.preferences import Preferences
 from echo_os.server.server import create_server
 from echo_os.sessions import SessionRegistry
+from echo_os.shell_waits import ShellWaits
+from echo_os.workflows import WorkflowTracker
 
 
 class FakeWorker:
@@ -179,3 +183,33 @@ def test_state_includes_the_directory_palette(running):
     from echo_os import settings
     base, *_ = running
     assert call("GET", f"{base}/api/state")[1]["directory_colors"] == list(settings.DIRECTORY_COLORS)
+
+
+def test_state_lists_workflows_of_live_sessions(running, tmp_path):
+    base, app, *_ = running
+    app.workflows = WorkflowTracker(finished_visible_seconds=900)
+    run_dir = tmp_path / "s1" / "subagents" / "workflows" / "wf_1"
+    run_dir.mkdir(parents=True)
+    hook = {"session_id": "s1", "cwd": "/x/proj", "transcript_path": str(tmp_path / "s1.jsonl")}
+    call("POST", f"{base}/api/hook?entrypoint=cli", {"hook_event_name": "UserPromptSubmit", **hook})
+    (run_dir / "journal.jsonl").write_text('{"type":"launched"}\n')
+    _, state = call("GET", f"{base}/api/state")
+    assert [(run["run_id"], run["project"], run["status"]) for run in state["workflows"]] == [("wf_1", "proj", "running")]
+    assert state["sessions"][0]["turn_started_at"] is not None
+
+
+def test_state_says_which_sessions_and_agents_wait_on_a_shell(running, write_transcript, tmp_path):
+    base, app, *_ = running
+    app.workflows = WorkflowTracker(finished_visible_seconds=900)
+    app.shell_waits = ShellWaits(min_seconds=15, shell_starts=lambda pid, now: [START])
+    transcript = write_transcript([bash(0, description="Run the tests")], name="s1.jsonl")
+    run_dir = tmp_path / "s1" / "subagents" / "workflows" / "wf_1"
+    run_dir.mkdir(parents=True)
+    call("POST", f"{base}/api/hook?entrypoint=cli&pid=42", {"hook_event_name": "UserPromptSubmit", "session_id": "s1",
+                                                          "cwd": "/x/proj", "transcript_path": str(transcript)})
+    shutil.copy(transcript, run_dir / "agent-a1.jsonl")
+    (run_dir / "journal.jsonl").write_text('{"type":"started","key":"k","agentId":"a1","label":"check"}\n')
+    _, state = call("GET", f"{base}/api/state")
+    expected = {"since": START, "command": "Run the tests"}
+    assert state["sessions"][0]["shell_wait"] == expected
+    assert state["workflows"][0]["running"][0]["shell_wait"] == expected

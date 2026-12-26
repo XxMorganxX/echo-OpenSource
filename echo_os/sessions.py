@@ -41,6 +41,8 @@ class Session:
     last_event_at: float
     last_headline: str = ""
     color: int | None = None  # slot in the directory color palette
+    turn_started_at: float | None = None  # your last prompt, while the session works on it
+    transcript_path: str = ""  # from the hook; workflow runs are stored next to it
 
 
 def process_is_alive(pid: int) -> bool:
@@ -78,7 +80,8 @@ class SessionRegistry:
         return sorted(sessions, key=lambda s: (s.project.lower(), s.cwd, self._sign_order(s.call_sign)))
 
     # -- Events ----------------------------------------------------------------------------
-    def touch(self, session_id: str, *, cwd: str, now: float, pid: int | None = None) -> Session:
+    def touch(self, session_id: str, *, cwd: str, now: float, pid: int | None = None,
+              transcript_path: str = "") -> Session:
         """Registers a session (or revives an ended one) and returns it with its call sign."""
         with self._lock:
             session = self._sessions.get(session_id)
@@ -96,6 +99,7 @@ class SessionRegistry:
                     started_at=now,
                     last_event_at=now,
                     last_headline=session.last_headline if session else "",
+                    transcript_path=session.transcript_path if session else "",
                 )
                 self._sessions[session_id] = session
             session.last_event_at = now
@@ -107,6 +111,8 @@ class SessionRegistry:
                 session.color = self._directory_color(session)
             if pid:
                 session.pid = pid
+            if transcript_path:
+                session.transcript_path = transcript_path
             self._save()
             return session
 
@@ -146,12 +152,30 @@ class SessionRegistry:
                 self._save()
         return ended
 
+    def settle_interrupted(self, interrupted_at: Callable[[str], float | None]) -> None:
+        """Marks sessions idle whose turn you stopped with Esc. Claude Code fires no Stop hook for that,
+        so without this they would count as working until your next prompt."""
+        for session in self.active():
+            turn_started_at = session.turn_started_at
+            if session.status != "working" or turn_started_at is None or not session.transcript_path:
+                continue
+            stopped_at = interrupted_at(session.transcript_path)
+            # An older interruption is still the last message for a moment after you send the next prompt.
+            if stopped_at is None or stopped_at < turn_started_at:
+                continue
+            with self._lock:
+                if session.turn_started_at == turn_started_at:  # no new prompt while the file was read
+                    session.status, session.turn_started_at = "idle", None
+                    session.last_event_at = stopped_at
+                    self._save()
+
     # -- Internals -------------------------------------------------------------------------
     def _set_status(self, session_id: str, status: str, now: float) -> None:
         with self._lock:
             session = self._sessions.get(session_id)
             if session is not None and session.status != "ended":
                 session.status = status
+                session.turn_started_at = now if status == "working" else None
                 session.last_event_at = now
                 self._save()
 

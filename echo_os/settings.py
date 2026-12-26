@@ -54,6 +54,10 @@ CALL_SIGNS = [
 # A session with no hook event for this long and no live process is considered gone.
 SESSION_IDLE_EXPIRY_SECONDS = 12 * 60 * 60
 SESSION_SWEEP_INTERVAL_SECONDS = 60
+# A session or workflow agent held up by one shell command for this long is marked as waiting on it.
+SHELL_WAIT_MIN_SECONDS = 15
+# A finished workflow run stays in the panel's tracker this long.
+WORKFLOW_FINISHED_VISIBLE_SECONDS = 15 * 60
 
 # -- Long-horizon gate ------------------------------------------------------------
 # A turn is echoed only when it ran at least this long AND made at least this many tool calls.

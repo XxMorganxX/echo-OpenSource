@@ -144,7 +144,7 @@ class EchoPipeline:
             self.registry.end(session_id)
             self._announcer.resolve(session_id)
             return None
-        self.registry.touch(session_id, cwd=cwd, pid=pid, now=now)
+        self.registry.touch(session_id, cwd=cwd, pid=pid, now=now, transcript_path=payload.get("transcript_path") or "")
         if event == "UserPromptSubmit":
             self.registry.mark_working(session_id, now=now)
             # You replied to this session, so its questions are answered.

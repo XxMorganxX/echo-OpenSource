@@ -1,6 +1,7 @@
 "use strict";
 
 const POLL_MS = 2000;
+const MAX_RUNNING_AGENTS_SHOWN = 4;
 const el = (id) => document.getElementById(id);
 const panelBridge = window.webkit && window.webkit.messageHandlers ? window.webkit.messageHandlers.echoPanel : null;
 let muted = false;
@@ -46,6 +47,38 @@ function minutes(seconds) {
   return seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds)} s`;
 }
 
+// "42s", "4m 12s", "2h 05m", "3d 4h": two units at most, so a column of them stays narrow.
+function elapsed(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+}
+
+// A running timer. tickTimers keeps it moving between polls.
+function timerNode(className, since, title) {
+  const timer = node("span", `timer ${className}`, elapsed(Date.now() / 1000 - since));
+  timer.dataset.since = since;
+  timer.title = title;
+  return timer;
+}
+
+// A line under a session or agent that one shell command has been holding up.
+function shellWaitNode(wait) {
+  const line = node("li", "shell-wait");
+  const label = node("span", "shell-wait-label", wait.command ? `Waiting on shell: ${wait.command}` : "Waiting on shell");
+  label.title = wait.command;
+  line.append(label, timerNode("wait", wait.since, "This command has been running for"));
+  return line;
+}
+
+function tickTimers() {
+  for (const timer of document.querySelectorAll("[data-since]")) {
+    timer.textContent = elapsed(Date.now() / 1000 - Number(timer.dataset.since));
+  }
+}
+
 function renderSessions(sessions) {
   const list = el("sessions");
   list.replaceChildren();
@@ -59,8 +92,73 @@ function renderSessions(sessions) {
     const dot = node("span", `dot ${session.status}`);
     dot.setAttribute("aria-label", session.status);
     item.append(dot, signNode(session.call_sign, session.color), node("span", "project", session.project));
+    const times = node("span", "times");
+    if (session.status === "working" && session.turn_started_at) {
+      times.append(timerNode("turn", session.turn_started_at, "Working since your last prompt"));
+    }
+    times.append(timerNode("age", session.started_at, `Session started ${new Date(session.started_at * 1000).toLocaleString()}`));
+    item.append(times);
+    list.append(item);
+    if (session.shell_wait) list.append(shellWaitNode(session.shell_wait));
+  }
+}
+
+const WORKFLOW_ENDED_TEXT = { completed: "Done", killed: "Stopped" };
+
+function renderWorkflows(runs) {
+  el("workflowCard").classList.toggle("hidden", !runs.length);
+  el("workflows").replaceChildren(...runs.map(workflowNode));
+}
+
+function workflowNode(run) {
+  const isRunning = run.status === "running";
+  const item = node("li", `workflow ${run.status}`);
+  const head = node("div", "workflow-head");
+  const name = node("span", "workflow-name", run.name);
+  name.title = run.description || run.name;
+  head.append(name, isRunning ? timerNode("age", run.started_at, "Running for")
+    : node("span", "timer age", `${WORKFLOW_ENDED_TEXT[run.status] || "Failed"} · ${elapsed(run.duration_seconds)}`));
+
+  const meta = node("div", "workflow-meta");
+  const count = node("span", "workflow-count", isRunning ? `${run.agents_done}/${run.agents_started} agents done`
+    : `${run.agents_started} ${run.agents_started === 1 ? "agent" : "agents"}`);
+  if (isRunning) count.title = "Finished out of started so far; the workflow can start more as it goes";
+  meta.append(signNode(run.call_sign, run.color), node("span", "project", run.project), count);
+  item.append(head, meta);
+
+  if (run.phases.length) item.append(phasesNode(run.phases));
+  if (run.running.length) {
+    const agents = node("ul", "agents");
+    for (const agent of run.running.slice(0, MAX_RUNNING_AGENTS_SHOWN)) {
+      const row = node("li", "agent");
+      const label = node("span", "agent-label", agent.label);
+      label.title = agent.label;
+      row.append(label, timerNode("age", agent.started_at, "This agent has been running for"));
+      agents.append(row);
+      if (agent.shell_wait) agents.append(shellWaitNode(agent.shell_wait));
+    }
+    const hiddenCount = run.running.length - MAX_RUNNING_AGENTS_SHOWN;
+    if (hiddenCount > 0) agents.append(node("li", "agent more", `+${hiddenCount} more running`));
+    item.append(agents);
+  }
+  return item;
+}
+
+// One bar per phase, filled by the share of its started agents that finished.
+function phasesNode(phases) {
+  const list = node("ul", "phases");
+  for (const phase of phases) {
+    const state = !phase.started ? "waiting" : phase.done < phase.started ? "active" : "done";
+    const item = node("li", `phase ${state}`);
+    item.title = phase.started ? `${phase.title}: ${phase.done} of ${phase.started} agents done` : `${phase.title}: not started`;
+    const track = node("div", "phase-track");
+    const fill = node("div", "phase-fill");
+    fill.style.width = phase.started ? `${(100 * phase.done) / phase.started}%` : "0";
+    track.append(fill);
+    item.append(track, node("span", "phase-title", phase.title));
     list.append(item);
   }
+  return list;
 }
 
 function renderEchoes(echoes) {
@@ -166,6 +264,7 @@ async function refresh() {
     renderMute();
     if (!kbChecking) renderKbLight(state.kb_auth || {});
     renderSessions(state.sessions);
+    renderWorkflows(state.workflows || []);
     renderEchoes(state.echoes);
     renderFooter(state);
   } catch (error) {
@@ -238,3 +337,4 @@ window.addEventListener("beforeunload", (event) => {
 
 refresh();
 setInterval(refresh, POLL_MS);
+setInterval(tickTimers, 1000);

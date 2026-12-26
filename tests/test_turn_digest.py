@@ -1,6 +1,6 @@
 from conftest import T0, assistant_text, human, task_notification, tool_result, tool_use, turn_end
 
-from echo_os.transcript import BackgroundTask, parse_task_notification, read_last_turn
+from echo_os.transcript import BackgroundTask, interrupted_at, parse_task_notification, read_last_turn
 
 
 def test_digest_covers_only_the_turn_after_the_previous_turn_end(write_transcript):
@@ -156,3 +156,26 @@ def test_task_labels_are_unescaped_and_fall_back_to_the_summary():
 
 def test_text_that_is_not_a_task_notification_is_ignored():
     assert parse_task_notification("hello") is None
+
+
+INTERRUPTION = "[Request interrupted by user for tool use]"
+
+
+def test_an_interruption_that_ended_the_transcript_is_found(write_transcript):
+    path = write_transcript([human("go", 0), tool_use("Bash", 1), human([{"type": "text", "text": INTERRUPTION}], 9),
+                             {"type": "last-prompt"}])
+    assert interrupted_at(path) == T0.timestamp() + 9
+
+
+def test_an_interruption_you_already_followed_up_on_is_not_reported(write_transcript):
+    path = write_transcript([human("go", 0), human([{"type": "text", "text": INTERRUPTION}], 9), human("try again", 20)])
+    assert interrupted_at(path) is None
+
+
+def test_only_the_end_of_a_long_transcript_is_read(write_transcript):
+    path = write_transcript([human("x" * 400_000, 0), human([{"type": "text", "text": INTERRUPTION}], 9)])
+    assert interrupted_at(path) == T0.timestamp() + 9
+
+
+def test_a_missing_transcript_has_no_interruption(tmp_path):
+    assert interrupted_at(tmp_path / "gone.jsonl") is None

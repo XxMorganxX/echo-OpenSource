@@ -34,6 +34,8 @@ shows it as a popup card. A menu bar app hosts the daemon, the panel and the pop
 hooks/echo-hook.sh      every hook event -> POST 127.0.0.1:8431, returns at once
 echo_os/server/         HTTP API + the panel (static/)
 echo_os/sessions.py     session registry: per-project call signs and card colors
+echo_os/workflows.py    progress of dynamic workflow runs, from the files next to a transcript
+echo_os/shell_waits.py  finds sessions and agents held up by a slow shell command
 echo_os/transcript.py   reads the finished turn out of the session's transcript
 echo_os/echo/           pipeline (gate -> KB agent -> headline agent -> announce), worker, history
 echo_os/agents/         headline and kb_relevance agents, each with its six component docs + config.py

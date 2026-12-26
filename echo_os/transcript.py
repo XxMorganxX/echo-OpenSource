@@ -22,6 +22,9 @@ TURN_END_SUBTYPES = {"turn_duration", "stop_hook_summary"}
 # Bookkeeping that Claude Code records as user entries but nobody typed as a request.
 NON_PROMPT_PREFIXES = ("<local-command-stdout>", "<local-command-caveat>", "<local-command-stderr>")
 TASK_NOTIFICATION_PREFIX = "<task-notification>"
+INTERRUPTION_PREFIX = "[Request interrupted by user"
+# How much of a transcript's end to read when only its latest entries matter.
+TAIL_BYTES = 256 * 1024
 # `Background command "Run the suite" completed (exit code 0)`, `Agent "Profile from docs" finished`.
 TASK_SUMMARY_PATTERN = re.compile(r'^(?:Background command|Agent)\s+"(?P<label>.*)"\s+(?P<rest>.*)$', re.S)
 NONZERO_EXIT_PATTERN = re.compile(r"\(exit code (?!0\))\d+\)")
@@ -45,6 +48,14 @@ class TurnDigest:
     duration_seconds: float
     # Background tasks whose completion started this turn; the ask is empty then.
     background_tasks: tuple[BackgroundTask, ...] = ()
+
+
+@dataclass(frozen=True)
+class PendingCall:
+    """A tool call with no result yet: still running, or waiting for your approval."""
+    tool: str
+    summary: str  # its description, or the first line of its command
+    started_at: float
 
 
 def parse_task_notification(text: str) -> BackgroundTask | None:
@@ -97,6 +108,41 @@ def read_last_turn(
     )
 
 
+def interrupted_at(transcript_path: Path | str) -> float | None:
+    """When you stopped the turn with Esc, if that is the last thing that happened in the transcript."""
+    for entry in reversed(_read_tail(transcript_path)):
+        if entry.get("type") in ("user", "assistant") and not entry.get("isSidechain"):
+            text = _user_text(entry) if entry["type"] == "user" else None
+            return _timestamp(entry) if text and text.startswith(INTERRUPTION_PREFIX) else None
+    return None
+
+
+def pending_calls(transcript_path: Path | str) -> list[PendingCall]:
+    """The tool calls at the end of the transcript that have no result yet, oldest first."""
+    pending: dict[str, PendingCall] = {}
+    for entry in _read_tail(transcript_path):
+        started_at = _timestamp(entry)
+        for block in _blocks(entry, "tool_use"):
+            if started_at is not None:
+                tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+                summary = str(tool_input.get("description") or tool_input.get("command") or "").strip()
+                pending[str(block.get("id"))] = PendingCall(
+                    tool=str(block.get("name")), summary=summary.partition("\n")[0], started_at=started_at)
+        for block in _blocks(entry, "tool_result"):
+            pending.pop(str(block.get("tool_use_id")), None)
+    return list(pending.values())
+
+
+def _read_tail(transcript_path: Path | str) -> list[dict]:
+    try:
+        with Path(transcript_path).open("rb") as handle:
+            handle.seek(max(0, handle.seek(0, 2) - TAIL_BYTES))
+            tail = handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return _parse_entries(tail.splitlines())
+
+
 def _background_turn(turn: list[dict], notifications: list, *, ended_at: float,
                      last_assistant_message: str | None) -> TurnDigest | None:
     if not notifications:
@@ -117,6 +163,10 @@ def _read_entries(path: Path) -> list[dict] | None:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (FileNotFoundError, IsADirectoryError, PermissionError):
         return None
+    return _parse_entries(lines)
+
+
+def _parse_entries(lines: list[str]) -> list[dict]:
     entries = []
     for line in lines:
         try:

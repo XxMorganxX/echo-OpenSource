@@ -189,3 +189,35 @@ def test_moving_to_another_directory_changes_the_color(tmp_path):
     registry.touch("s2", cwd="/x/b", now=1)
     moved = registry.touch("s2", cwd="/x/a", now=2)
     assert moved.color == registry.get("s1").color
+
+
+def test_a_prompt_starts_the_turn_clock_and_a_stop_clears_it(tmp_path):
+    registry = make(tmp_path)
+    registry.touch("s1", cwd="/x", now=1)
+    registry.mark_working("s1", now=50)
+    assert (registry.get("s1").started_at, registry.get("s1").turn_started_at) == (1, 50)
+    registry.mark_idle("s1", now=80)
+    assert registry.get("s1").turn_started_at is None
+
+
+def test_the_transcript_path_is_remembered_across_restarts(tmp_path):
+    make(tmp_path).touch("s1", cwd="/x", now=1, transcript_path="/t/s1.jsonl")
+    registry = make(tmp_path)
+    registry.touch("s1", cwd="/x", now=2)
+    assert registry.get("s1").transcript_path == "/t/s1.jsonl"
+
+
+def test_a_turn_you_interrupted_goes_idle(tmp_path):
+    registry = make(tmp_path)
+    registry.touch("s1", cwd="/x", now=1, transcript_path="/t/s1.jsonl")
+    registry.mark_working("s1", now=50)
+    registry.settle_interrupted(lambda path: 60)
+    assert (registry.get("s1").status, registry.get("s1").turn_started_at) == ("idle", None)
+
+
+def test_an_interruption_before_the_current_prompt_is_ignored(tmp_path):
+    registry = make(tmp_path)
+    registry.touch("s1", cwd="/x", now=1, transcript_path="/t/s1.jsonl")
+    registry.mark_working("s1", now=50)
+    registry.settle_interrupted(lambda path: 40)
+    assert registry.get("s1").status == "working"

@@ -17,6 +17,8 @@ from echo_os.agents.kb_relevance.connection import KbConfigError, KbConnection, 
 from echo_os.agents.headline import config as headline_config
 from echo_os.echo.announcer import Announcement, Popup
 from echo_os.echo.pipeline import AnnouncementQueue, EchoJob, EchoPipeline
+from echo_os.shell_waits import ShellWaits
+from echo_os.workflows import WorkflowTracker
 
 logger = logging.getLogger(__name__)
 MAX_PROMPT_CHARS = 20_000
@@ -37,6 +39,8 @@ class EchoApp:
     voice_provider: str
     background: list = field(default_factory=list)  # threads to start/stop with the app
     kb_monitor: object | None = None  # KbAuthMonitor, or None when the KB agent is off
+    workflows: WorkflowTracker | None = None
+    shell_waits: ShellWaits | None = None
 
     def start(self) -> None:
         for part in self.background:
@@ -59,8 +63,12 @@ class EchoApp:
         self.announcer.announce(Announcement(spoken_text=text, title=title, subtitle="", body=text))
 
     def state(self) -> dict:
+        now = time.time()
+        sessions = self.pipeline.registry.active()
         return {
-            "sessions": [asdict(session) for session in self.pipeline.registry.active()],
+            "sessions": [{**asdict(session), "shell_wait": self._shell_wait(session.transcript_path, session.pid, now)}
+                         for session in sessions],
+            "workflows": self._workflow_runs(sessions, now),
             "echoes": self.pipeline.history.recent(self.recent_limit),
             "muted": self.pipeline.preferences.muted,
             "kb": self.pipeline.kb_status(),
@@ -69,6 +77,21 @@ class EchoApp:
             "voice": self.voice_provider,
             "directory_colors": list(settings.DIRECTORY_COLORS),
         }
+
+    def _workflow_runs(self, sessions: list, now: float) -> list[dict]:
+        if self.workflows is None:
+            return []
+        pids = {session.session_id: session.pid for session in sessions}
+        return [
+            {**run, "running": [
+                {**agent, "shell_wait": self._shell_wait(agent["transcript_path"], pids[run["session_id"]], now)}
+                for agent in run["running"]
+            ]}
+            for run in self.workflows.runs(sessions, now=now)
+        ]
+
+    def _shell_wait(self, transcript_path: str, pid: int | None, now: float) -> dict | None:
+        return self.shell_waits.current(transcript_path, pid=pid, now=now) if self.shell_waits else None
 
     def read_prompt(self) -> str:
         return self.prompt_path.read_text(encoding="utf-8")
@@ -111,6 +134,7 @@ def build_app(popup: Popup | None = None, preferences=None) -> EchoApp:
     from echo_os.kb_status import KbAuthMonitor
     from echo_os.echo.worker import EchoWorker, PeriodicTask
     from echo_os.sessions import SessionRegistry
+    from echo_os.transcript import interrupted_at
     from echo_os.voice import create_voice
 
     model = ClaudeCodeHeadless(binary=settings.CLAUDE_BINARY, workdir=settings.HEADLESS_WORKDIR,
@@ -146,8 +170,13 @@ def build_app(popup: Popup | None = None, preferences=None) -> EchoApp:
         pipeline.kb_monitor = kb_monitor
         background.append(PeriodicTask(kb_monitor.check, interval_seconds=settings.KB_STATUS_CHECK_SECONDS,
                                        name="kb-status", run_first=True))
-    sweeper = PeriodicTask(lambda: registry.sweep(now=time.time()),
-                           interval_seconds=settings.SESSION_SWEEP_INTERVAL_SECONDS, name="session-sweeper")
+
+    def sweep_sessions() -> None:
+        registry.sweep(now=time.time())
+        registry.settle_interrupted(interrupted_at)
+
+    sweeper = PeriodicTask(sweep_sessions, interval_seconds=settings.SESSION_SWEEP_INTERVAL_SECONDS,
+                           name="session-sweeper")
     return EchoApp(
         pipeline=pipeline,
         worker=worker,
@@ -158,4 +187,6 @@ def build_app(popup: Popup | None = None, preferences=None) -> EchoApp:
         voice_provider=settings.VOICE_PROVIDER,
         background=[*background, sweeper],
         kb_monitor=kb_monitor,
+        workflows=WorkflowTracker(finished_visible_seconds=settings.WORKFLOW_FINISHED_VISIBLE_SECONDS),
+        shell_waits=ShellWaits(min_seconds=settings.SHELL_WAIT_MIN_SECONDS),
     )
