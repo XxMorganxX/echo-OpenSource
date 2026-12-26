@@ -66,14 +66,12 @@ button, textarea { font: inherit; }
 
 .timer { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
 .timer.age { color: var(--muted); }
-.timer.turn { color: var(--accent); }
+.timer.turn { color: var(--accent); margin-left: auto; flex: none; }
 .shell-wait { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 11.5px; color: var(--warning); }
 .shell-wait-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-wait .timer { margin-left: auto; flex: none; font-size: 11.5px; }
 .sessions .shell-wait { padding-left: 16px; }
 .agents .shell-wait { padding-left: 10px; line-height: 1.5; }
-.times { margin-left: auto; padding-left: 8px; display: flex; gap: 10px; flex: none; }
-.times .age { min-width: 52px; text-align: right; }
 
 .workflows, .phases, .agents { list-style: none; margin: 0; padding: 0; }
 .workflow { padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }

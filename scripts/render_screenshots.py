@@ -73,12 +73,12 @@ FINISHED_AT = time.mktime((2026, 10, 19, 14, 41, 0, 0, 0, -1))
 # Sessions whose echo is waiting on you are idle; two others are still working.
 
 SESSIONS = [
-    {"call_sign": "Alpha", "project": "billing-svc", "status": "idle", "color": 0, "age_minutes": 95},
-    {"call_sign": "Bravo", "project": "billing-svc", "status": "working", "color": 0, "age_minutes": 140, "turn_minutes": 4.2,
+    {"call_sign": "Alpha", "project": "billing-svc", "status": "idle", "color": 0},
+    {"call_sign": "Bravo", "project": "billing-svc", "status": "working", "color": 0, "turn_minutes": 4.2,
      "shell_wait": {"since": NOW - 96, "command": "Run the full test suite"}},
-    {"call_sign": "Alpha", "project": "web-app", "status": "idle", "color": 1, "age_minutes": 32},
-    {"call_sign": "Alpha", "project": "data-pipeline", "status": "idle", "color": 2, "age_minutes": 1600},
-    {"call_sign": "Alpha", "project": "docs-site", "status": "working", "color": 3, "age_minutes": 26, "turn_minutes": 12.7},
+    {"call_sign": "Alpha", "project": "web-app", "status": "idle", "color": 1},
+    {"call_sign": "Alpha", "project": "data-pipeline", "status": "idle", "color": 2},
+    {"call_sign": "Alpha", "project": "docs-site", "status": "working", "color": 3, "turn_minutes": 12.7},
 ]
 
 WORKFLOWS = [
@@ -141,7 +141,7 @@ class DemoApp:
     def state(self) -> dict:
         return {
             "sessions": [{**session, "session_id": f"s{i}", "cwd": f"~/code/{session['project']}", "pid": None,
-                          "started_at": NOW - session["age_minutes"] * 60, "last_event_at": NOW, "last_headline": "",
+                          "started_at": NOW - 3600, "last_event_at": NOW, "last_headline": "",
                           "turn_started_at": NOW - session["turn_minutes"] * 60 if "turn_minutes" in session else None}
                          for i, session in enumerate(SESSIONS)],
             "workflows": WORKFLOWS,

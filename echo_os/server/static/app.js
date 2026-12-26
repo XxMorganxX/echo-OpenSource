@@ -92,12 +92,9 @@ function renderSessions(sessions) {
     const dot = node("span", `dot ${session.status}`);
     dot.setAttribute("aria-label", session.status);
     item.append(dot, signNode(session.call_sign, session.color), node("span", "project", session.project));
-    const times = node("span", "times");
     if (session.status === "working" && session.turn_started_at) {
-      times.append(timerNode("turn", session.turn_started_at, "Working since your last prompt"));
+      item.append(timerNode("turn", session.turn_started_at, "Working since your last prompt"));
     }
-    times.append(timerNode("age", session.started_at, `Session started ${new Date(session.started_at * 1000).toLocaleString()}`));
-    item.append(times);
     list.append(item);
     if (session.shell_wait) list.append(shellWaitNode(session.shell_wait));
   }
